@@ -1,31 +1,26 @@
 import { Type } from "@google/genai";
 import { execSync } from "node:child_process";
-import { describe } from "node:test";
 
-// put your tools here
 const bashTool = {
-  name: "bash_tool",
-  description: "run the bash comands ",
+  name: "bashTool",
+  description: "run bash commands in the project directory",
   parameters: {
     type: Type.OBJECT,
     properties: {
-      comand: {
+      command: {
         type: Type.STRING,
-        description: "comadn to run in terminal like ls ",
+        description: "command to run in terminal like ls",
       },
     },
-    required: ["comand"],
+    required: ["command"],
   },
 };
 
-export function runbashCoamand(comand: string) {
-  if (!comand) {
-    return;
-  }
+export function runBashCommand(command: string) {
+  if (!command) return;
   try {
-    // Execution pauses here until the command finishes
-    const output = execSync(comand, { encoding: "utf-8" });
-    return `successfullly run bash comand`;
+    execSync(command, { encoding: "utf-8" });
+    return "successfully ran bash command";
   } catch (error) {
     return `Execution failed: ${(error as Error).message}`;
   }
@@ -34,42 +29,62 @@ export function runbashCoamand(comand: string) {
 const listProjectFilesTool = {
   name: "listProjectFiles",
   description:
-    "to list all the fils in project folder except node_modules and unwanted files",
+    "list all editable files in the project folder (excluding node_modules, dist, .vite)",
 };
 
 const walkProjectTool = {
   name: "walkProject",
-  description: "to list all the folders present in the project ",
+  description: "recursively list all files in a directory",
   parameters: {
     type: Type.OBJECT,
     properties: {
       directory: {
         type: Type.STRING,
-        description: "directory in which agent want to explore",
+        description: "directory path to explore",
       },
     },
     required: ["directory"],
   },
 };
 
-const toProjectPathTool = {
-  name: "toProjectPath",
-  description: "to give the path of a file or directory",
+const readProjectFileTool = {
+  name: "readProjectFile",
+  description: "read the contents of a file in the project folder",
   parameters: {
     type: Type.OBJECT,
     properties: {
       filePath: {
         type: Type.STRING,
-        description: "file path in of a particular file in a directory",
+        description: "relative path to the file (e.g. src/App.tsx)",
       },
     },
     required: ["filePath"],
   },
 };
 
-export const TOOL_AVAILABEL = [
+const writeProjectFileTool = {
+  name: "writeProjectFile",
+  description: "write content to a file in the project folder",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      filePath: {
+        type: Type.STRING,
+        description: "relative path to the file (e.g. src/App.tsx)",
+      },
+      content: {
+        type: Type.STRING,
+        description: "the full file content to write",
+      },
+    },
+    required: ["filePath", "content"],
+  },
+};
+
+export const TOOL_AVAILABLE = [
   walkProjectTool,
   listProjectFilesTool,
-  toProjectPathTool,
+  readProjectFileTool,
+  writeProjectFileTool,
   bashTool,
 ];

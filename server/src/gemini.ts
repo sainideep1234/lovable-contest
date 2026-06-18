@@ -1,36 +1,34 @@
-import { FunctionCall, FunctionDeclaration, GoogleGenAI } from "@google/genai";
+import { FunctionDeclaration, GoogleGenAI } from "@google/genai";
 import { Content, Message } from "./types.js";
-import { TOOL_AVAILABEL } from "./tools.js";
-import { checkAndRunFunction } from "./projectFiles.js";
-import { log } from "console";
+import { runBashCommand, TOOL_AVAILABLE } from "./tools.js";
+import {
+  walkProject,
+  listProjectFiles,
+  readProjectFile,
+  writeProjectFile,
+} from "./projectFiles.js";
+import { content, projectSnapshot } from "./data.js";
 
-const messageHistory: Message[] = [];
+const apiKey = process.env.GEMINI_API_KEY ?? "";
+const modelName = process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
 
-const apiKey =
-  process.env.GEMINI_API_KEY ;
-const modelName = process.env.GEMINI_MODEL ?? "gemini-3.5-flash";
+const SYSTEM_PROMPT = `You are an AI assistant that updates a React project. Use the available tools to read and write files in the project folder to fulfill user requests.`;
 
-const SYSTEM_PROMPT = `you are a powerfil assistant`;
+const ai = new GoogleGenAI({ apiKey });
 
-export async function generateWithGemini(history: Content[]) {
-  const ai = new GoogleGenAI({ apiKey });
+export async function generateWithGemini() {
+  const result = await ai.models.generateContent({
+    model: modelName,
+    contents: content,
+    config: {
+      tools: [
+        { functionDeclarations: TOOL_AVAILABLE as FunctionDeclaration[] },
+      ],
+      systemInstruction: SYSTEM_PROMPT,
+    },
+  });
 
-  try {
-    const result = await ai.models.generateContent({
-      model: modelName,
-      contents: history,
-      config: {
-        tools: [
-          { functionDeclarations: TOOL_AVAILABEL as FunctionDeclaration[] },
-        ],
-        systemInstruction: SYSTEM_PROMPT,
-      },
-    });
-
-    return result;
-  } catch (error) {
-    console.log("[ERROR]", error);
-  }
+  return result;
 }
 
 export async function agentLoop(query: string) {
@@ -40,39 +38,70 @@ export async function agentLoop(query: string) {
     createdAt: new Date().toLocaleDateString(),
   };
 
-  messageHistory.push(msgEle);
+  projectSnapshot.messageHistory.push(msgEle);
 
-  let contents: Content[] = [
-    {
-      role: "user",
-      parts: [{ text: query }],
-    },
-  ];
+  content.push({
+    role: "user",
+    parts: [{ text: query }],
+  });
 
-  let response = await generateWithGemini(contents);
-
-  console.log("[RESPONSE]", response?.candidates?.[0].content);
-  console.log("[RESPONSE_CALL]", response?.functionCalls);
+  let response = await generateWithGemini();
 
   while (response?.functionCalls && response.functionCalls.length > 0) {
-    if (!response) {
-      continue;
-    }
-
-    const resultOftools = await checkAndRunFunction(response.functionCalls);
-    if (!resultOftools) {
-      return;
-    }
-
-    const toolRes = resultOftools.map((toolRes) => {
-      const content:Content = {
-        parts: [],
-        role:"assistant"
-      
+    for (const fn of response.functionCalls) {
+      let result;
+      if (fn.name === "bashTool") {
+        if (fn.args) {
+          result = runBashCommand(fn.args.command as string);
+        }
+      } else if (fn.name === "listProjectFiles") {
+        result = JSON.stringify(await listProjectFiles());
+      } else if (fn.name === "walkProject") {
+        if (fn.args) {
+          result = JSON.stringify(
+            await walkProject(fn.args.directory as string),
+          );
+        }
+      } else if (fn.name === "readProjectFile") {
+        if (fn.args) {
+          const file = await readProjectFile(fn.args.filePath as string);
+          result = file ? JSON.stringify(file) : "File not found";
+        }
+      } else if (fn.name === "writeProjectFile") {
+        if (fn.args) {
+          const success = await writeProjectFile(
+            fn.args.filePath as string,
+            fn.args.content as string,
+          );
+          result = success ? "File written successfully" : "Failed to write file";
+        }
       }
-    });
-    contents = [...toolRes, ...contents];
-    response = await generateWithGemini(contents);
-    console.log("[RESPONSE]", response);
+
+      console.log(`[TOOL] ${fn.name}`);
+      content.push({
+        role: "assistant",
+        parts: [
+          {
+            functionResponse: {
+              name: fn.name,
+              response: { result },
+              id: fn.id,
+            },
+          },
+        ],
+      });
+    }
+
+    response = await generateWithGemini();
   }
+
+  projectSnapshot.summary = response?.text ?? "";
+  projectSnapshot.messageHistory.push({
+    content: response?.text ?? "",
+    createdAt: Date.now().toString(),
+    role: "assistant",
+  });
+
+  projectSnapshot.updatedAt = Date.now().toString();
+  projectSnapshot.files = await listProjectFiles();
 }

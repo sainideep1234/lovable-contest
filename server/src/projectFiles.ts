@@ -1,9 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Content, ProjectFile, ToolCallResult } from "./types.js";
-import { runbashCoamand } from "./tools.js";
-import { FunctionCall } from "@google/genai";
+import type { ProjectFile } from "./types.js";
 
 const currentFile = fileURLToPath(import.meta.url);
 const currentDirectory = path.dirname(currentFile);
@@ -32,7 +30,7 @@ export async function listProjectFiles(): Promise<ProjectFile[]> {
   return files.sort((left, right) => left.path.localeCompare(right.path));
 }
 
-async function walkProject(directory: string): Promise<string[]> {
+export async function walkProject(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const files: string[] = [];
 
@@ -54,81 +52,28 @@ async function walkProject(directory: string): Promise<string[]> {
   return files;
 }
 
-function toProjectPath(filePath: string) {
+export function toProjectPath(filePath: string) {
   return path.relative(projectRoot, filePath).split(path.sep).join("/");
 }
 
-export async function checkAndRunFunction(
-  toolToCall: FunctionCall[],
-): Promise<ToolCallResult[]> {
-  const resultOfunctionCall: ToolCallResult[] = [];
-
-  for (const tool of toolToCall) {
-    console.log("[TOOL_CALLING]", tool.name);
-
-    if (tool.name == "bash_tool") {
-      const result = runbashCoamand(tool.args!.comand as string);
-
-      if (tool.args) {
-        let toolResponse: ToolCallResult = {
-          functionResponse: {
-            id: tool.id!,
-            name: tool.name,
-            response: result!,
-          },
-        };
-
-        resultOfunctionCall.push(toolResponse);
-      }
-    } else if (tool.name === "listProjectFiles") {
-      if (tool.args) {
-        const result = await listProjectFiles();
-        console.log("[TOOL_CALLING]", tool.name);
-
-        if (tool.args) {
-          let toolResponse: ToolCallResult = {
-            functionResponse: {
-              id: tool.id!,
-              name: tool.name,
-              response: JSON.stringify(result!),
-            },
-          };
-
-          resultOfunctionCall.push(toolResponse);
-        }
-      }
-    } else if (tool.name === "walkProject") {
-      if (tool.args) {
-        const result = await walkProject(tool.args.directory as string);
-        if (tool.args) {
-          let toolResponse: ToolCallResult = {
-            functionResponse: {
-              id: tool.id!,
-              name: tool.name,
-              response: JSON.stringify(result!),
-            },
-          };
-
-          resultOfunctionCall.push(toolResponse);
-        }
-      }
-    } else if (tool.name === "toProjectPath") {
-      if (tool.args) {
-        const result = toProjectPath(tool.args.filePath as string);
-        let toolResponse: ToolCallResult = {
-          functionResponse: {
-            id: tool.id!,
-            name: tool.name,
-            response: JSON.stringify(result!),
-          },
-        };
-
-        resultOfunctionCall.push(toolResponse);
-      }
-    }
-
-    toolToCall.shift();
+export async function readProjectFile(filePath: string): Promise<ProjectFile | null> {
+  const fullPath = path.resolve(projectRoot, filePath);
+  if (!fullPath.startsWith(projectRoot)) return null;
+  try {
+    const content = await readFile(fullPath, "utf8");
+    return { path: toProjectPath(fullPath), content };
+  } catch {
+    return null;
   }
+}
 
-  return resultOfunctionCall;
+export async function writeProjectFile(filePath: string, content: string): Promise<boolean> {
+  const fullPath = path.resolve(projectRoot, filePath);
+  if (!fullPath.startsWith(projectRoot)) return false;
+  try {
+    await writeFile(fullPath, content, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
