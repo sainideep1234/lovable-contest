@@ -1,4 +1,4 @@
-import { Message, ProjectSnapshot } from "./types.js";
+import { ProjectSnapshot } from "./types.js";
 const previewUrl = process.env.PROJECT_PREVIEW_URL ?? "http://localhost:5174";
 
 export const projectSnapshot: ProjectSnapshot = {
